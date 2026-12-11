@@ -49,9 +49,10 @@ export function runGitDiff(
   maxBuffer: number,
 ): { output: string; error?: never } | { error: string; output?: never } {
   try {
+    // Stored file paths are relative to the graph root, not necessarily the Git root.
     const args = opts.staged
-      ? ['diff', '--cached', '--unified=0', '--no-color']
-      : ['diff', opts.ref || 'HEAD', '--unified=0', '--no-color'];
+      ? ['diff', '--cached', '--unified=0', '--no-color', '--relative']
+      : ['diff', opts.ref || 'HEAD', '--unified=0', '--no-color', '--relative'];
     const output = execFileSync('git', args, {
       cwd: repoRoot,
       encoding: 'utf-8',

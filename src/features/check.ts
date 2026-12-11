@@ -850,9 +850,10 @@ function getGitDiff(
   opts: { staged?: boolean; ref?: string },
   maxBuffer: number,
 ): string {
+  // Compare only paths in the graph's root, using the same prefix as the DB.
   const args = opts.staged
-    ? ['diff', '--cached', '--unified=0', '--no-color']
-    : ['diff', opts.ref || 'HEAD', '--unified=0', '--no-color'];
+    ? ['diff', '--cached', '--unified=0', '--no-color', '--relative']
+    : ['diff', opts.ref || 'HEAD', '--unified=0', '--no-color', '--relative'];
   return execFileSync('git', args, {
     cwd: repoRoot,
     encoding: 'utf-8',
