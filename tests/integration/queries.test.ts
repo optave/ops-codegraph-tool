@@ -19,6 +19,7 @@
  *     authenticate   → validateToken
  */
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -42,6 +43,7 @@ import {
   statsData,
   whereData,
 } from '../../src/domain/queries.js';
+import { checkData } from '../../src/features/check.js';
 
 // ─── Helpers ───────────────────────────────────────────────────────────
 
@@ -646,6 +648,65 @@ describe('filePathData', () => {
 // ─── diffImpactData ───────────────────────────────────────────────────
 
 describe('diffImpactData', () => {
+  test.each([{ staged: true }, { ref: 'HEAD' }])(
+    'uses graph-relative paths inside a Git repository (%j)',
+    (opts) => {
+      const gitDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codegraph-diff-root-'));
+      try {
+        const git = (...args: string[]) =>
+          execFileSync(
+            'git',
+            ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args],
+            { cwd: gitDir, stdio: 'pipe' },
+          );
+        git('init', '--quiet');
+        git('config', 'diff.relative', 'false');
+
+        const graphDir = path.join(gitDir, 'apps', 'api');
+        const graphFile = path.join(graphDir, 'src', 'helper.js');
+        const sibling = path.join(gitDir, 'apps', 'web', 'index.js');
+        fs.mkdirSync(path.dirname(graphFile), { recursive: true });
+        fs.mkdirSync(path.dirname(sibling), { recursive: true });
+        fs.writeFileSync(graphFile, 'export function helper() { return 1; }\n');
+        fs.writeFileSync(sibling, 'export const value = 1;\n');
+        git('add', 'apps');
+        git(
+          '-c',
+          'user.name=Fixture',
+          '-c',
+          'user.email=fixture@example.invalid',
+          'commit',
+          '-qm',
+          'fixture',
+        );
+
+        fs.writeFileSync(graphFile, 'export function helper() { return 2; }\n');
+        fs.writeFileSync(sibling, 'export const value = 2;\n');
+        git('add', 'apps');
+
+        fs.mkdirSync(path.join(graphDir, '.codegraph'));
+        const graphDbPath = path.join(graphDir, '.codegraph', 'graph.db');
+        const graphDb = new Database(graphDbPath);
+        try {
+          initSchema(graphDb);
+          insertNode(graphDb, 'helper', 'function', 'src/helper.js', 1);
+        } finally {
+          graphDb.close();
+        }
+
+        expect(diffImpactData(graphDbPath, opts)).toMatchObject({
+          changedFiles: 1,
+          affectedFunctions: [{ name: 'helper', file: 'src/helper.js' }],
+        });
+        expect(checkData(graphDbPath, opts)).toMatchObject({
+          summary: { changedFiles: 1 },
+        });
+      } finally {
+        fs.rmSync(gitDir, { recursive: true, force: true });
+      }
+    },
+  );
+
   test('returns error when run outside a git repo', () => {
     const data = diffImpactData(dbPath);
     expect(data).toHaveProperty('error');
